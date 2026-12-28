@@ -1,161 +1,158 @@
-# Steganografia — LSB + AES-256
+Albanian version: [README.sq.md](README.sq.md)
 
-Aplikacion desktop në Python për **fshehjen** dhe **nxjerrjen** e mesazheve tekstuale brenda imazheve PNG, duke kombinuar **steganografi LSB** (Least Significant Bit) me **enkriptim AES-256-CBC**.
+# Steganografia
 
-Mesazhi juaj enkriptohet me fjalëkalim para se të futet në pikselat e imazhit, kështu që edhe nëse dikush e zbulon që ka të dhëna të fshehura, pa fjalëkalimin e saktë nuk mund ta lexojë.
+Desktop Python application that hides a UTF-8 text message inside a PNG image. The message is encrypted with AES-256-CBC, then embedded with LSB (least significant bit) steganography.
 
----
+The Tkinter UI is in Albanian. The AES key is derived from a password with PBKDF2. Each encryption uses a random 16-byte salt and a random 16-byte IV.
 
-## Karakteristikat
+## Features
 
-- Ndërfaqe grafike (Tkinter) në shqip
-- Enkriptim **AES-256-CBC** me padding PKCS7
-- Çelës i derivuar me **PBKDF2** (200 000 iteracione, HMAC-SHA256)
-- Çdo enkriptim përdor **salt** dhe **IV** të rastësishëm (16 bajte secili)
-- Fshehje në kanalet **R, G, B** të imazhit (1 bit për kanal)
-- Shfaqje e **kapacitetit** të imazhit burim para fshehjes
-- Dalja **vetëm në PNG** (format pa humbje — e nevojshme për LSB)
+- Tkinter desktop UI with Albanian labels
+- AES-256-CBC encryption with PKCS7 padding
+- PBKDF2-HMAC-SHA256 key derivation (200,000 iterations, 32-byte key)
+- Random 16-byte salt and IV for every encryption (`secrets.token_bytes`)
+- LSB embedding in the R, G, and B channels (1 bit per channel)
+- Cover-image capacity shown before embedding
+- Output saved as PNG
 
----
+## How it works
 
-## Kërkesat
+```mermaid
+flowchart LR
+    A[UTF-8 message] --> B[AES-256-CBC + PBKDF2]
+    B --> C[salt + IV + ciphertext]
+    C --> D[4-byte length + payload]
+    D --> E[LSB in RGB pixels]
+    E --> F[PNG image]
+```
 
-- Python 3.10 ose më i ri (rekomandohet 3.11+)
-- Windows, macOS ose Linux (Tkinter vjen me Python-in standard)
+### Encryption and payload format
 
----
+`crypto.encrypt_message` builds the binary payload as follows:
 
-## Instalimi
+1. Encode the message as UTF-8 and apply PKCS7 padding.
+2. Generate a 16-byte salt.
+3. Derive a 32-byte key with PBKDF2-HMAC-SHA256 from the password and salt (200,000 iterations).
+4. Generate a 16-byte IV and encrypt with AES-256-CBC.
+5. Return `salt (16 bytes) || IV (16 bytes) || ciphertext`.
 
-1. Hapni terminalin në dosjen e projektit:
+`crypto.decrypt_message` reads the first 16 bytes as the salt and the next 16 bytes as the IV, derives the same key, decrypts, and removes PKCS7 padding. A payload shorter than 32 bytes, or invalid padding, raises `Password i pasakte ose mesazh i korruptuar`.
+
+### Embedding
+
+`steganography.encode` writes the encrypted payload into the cover image:
+
+1. Open the cover image and convert it to RGB.
+2. Prepend a 4-byte big-endian length header: `uint32 length || encrypted payload`.
+3. Write bits most-significant-bit first into the least significant bit of each channel.
+4. Walk pixels left to right, top to bottom. For each pixel, write R, then G, then B.
+5. Save the result as PNG.
+
+Capacity in payload bytes, excluding the 4-byte header:
+
+`(width × height × 3) // 8 − 4`
+
+`main.py` rejects an encrypted payload larger than this capacity before embedding.
+
+### Extraction
+
+`steganography.decode` converts the image to RGB, reads LSBs in the same order, reconstructs the 4-byte length, then reads that many payload bytes. Those bytes are passed to `decrypt_message`.
+
+## Security notes and limitations
+
+- **Confidentiality.** AES-256-CBC protects the message content. Sequential LSB replacement is detectable by steganalysis, so an analyst can still inspect the image for hidden data.
+- **PNG output only.** Lossy formats such as JPEG destroy the least significant bits. Resize, filters, recompression, or social-network re-encoding can destroy the hidden payload.
+- **Cover formats.** The encoder accepts PNG, JPEG, BMP, GIF, TIFF, and WebP, then converts to RGB. Transparency is discarded. The saved file is always PNG.
+- **Capacity.** Larger images hold more data. The encrypted payload includes salt, IV, PKCS7 padding, and ciphertext, so it is longer than the plaintext.
+- **Password strength.** The UI only requires a non-empty password. Key security depends on password entropy. PBKDF2 with 200,000 iterations slows guessing; a weak password remains guessable. There is no password recovery.
+- **Unauthenticated CBC.** The payload has no MAC or AEAD tag. A wrong password or damaged image is usually detected when PKCS7 unpadding fails.
+- **Educational use.** Use this project only for legitimate purposes and with permission.
+
+## Requirements
+
+- Python 3.10 or newer (3.11+ recommended)
+- Windows, macOS, or Linux
+- Tkinter (included with standard Python on Windows and macOS; on some Linux distributions install `python3-tk`)
+- Dependencies in `requirements.txt`:
+  - `Pillow` — image read/write
+  - `pycryptodome` — AES and PBKDF2
+
+## Installation
 
 ```bash
 cd Steganografia
-```
-
-2. Instaloni varësitë:
-
-```bash
 pip install -r requirements.txt
 ```
 
-Varësitë:
+## Usage
 
-| Paketa        | Përdorimi                          |
-|---------------|-------------------------------------|
-| `Pillow`      | Lexim/shkrim i imazheve            |
-| `pycryptodome`| Enkriptim AES dhe PBKDF2           |
-
----
-
-## Si ta nisni aplikacionin
+Start the application:
 
 ```bash
 python main.py
 ```
 
-Dritarja titullohet **«Steganografia — LSB + AES-256»** dhe ka dy panele: majtas për fshehje, djathtas për nxjerrje.
+The window title is **Steganografia — LSB + AES-256**. The left panel hides a message. The right panel extracts a message.
 
----
+### Hide a message (left panel: Fsheh mesazhin)
 
-## Si ta përdorni
+1. **Imazhi burim** — click **Zgjidh…** and choose a cover image (PNG, JPEG, BMP, and other listed formats).
+2. Read the green **Kapaciteti** line. The encrypted payload must fit within that byte limit.
+3. **Mesazhi sekret** — enter the text to hide.
+4. **Fjalekalimi** — enter a password. Use the same password when extracting.
+5. **Imazhi PNG i daljes** — click **Zgjidh…** and choose a `.png` output path.
+6. Click **Fsheh mesazhin dhe ruaj PNG**.
 
-### Fshehja e mesazhit (paneli i majtë — «Fsheh mesazhin»)
+The output file looks like a normal image. The encrypted bytes sit in the least significant bits of the pixels.
 
-1. **Imazhi burim** — Klikoni **Zgjidh…** dhe zgjidhni një imazh (PNG, JPG, BMP, etj.).
-2. Shikoni rreshtin jeshil **Kapaciteti** — tregon sa bajte mund të mbajë imazhi. Mesazhi i enkriptuar duhet të përshtatet brenda këtij limiti.
-3. **Mesazhi sekret** — Shkruani tekstin që doni ta fshehni.
-4. **Fjalekalimi** — Vendosni një fjalëkalim (i njëjti duhet përdorur kur nxirrni mesazhin).
-5. **Imazhi PNG i daljes** — Klikoni **Zgjidh…** dhe zgjidhni ku të ruhet skedari `.png` i ri.
-6. Klikoni **Fsheh mesazhin dhe ruaj PNG**.
+### Extract a message (right panel: Zbulon mesazhin)
 
-Pas suksesit, skedari i ri duket si një imazh normal, por përmban të dhënat e enkriptuara në bitet më të ulëta të pikselave.
+1. **Imazhi me mesazh te fshehur** — choose the PNG created by this application.
+2. **Fjalekalimi** — enter the password used when hiding the message.
+3. Click **Zbulon mesazhin**.
 
-### Nxjerrja e mesazhit (paneli i djathtë — «Zbulon mesazhin»)
+The recovered text appears in **Mesazhi i zbuluar**.
 
-1. **Imazhi me mesazh te fshehur** — Zgjidhni skedarin PNG që u krijua nga aplikacioni.
-2. **Fjalekalimi** — Vendosni të njëjtin fjalëkalim që përdorët gjatë fshehjes.
-3. Klikoni **Zbulon mesazhin**.
+### Quick example
 
-Teksti i zbuluar shfaqet në fushën **Mesazhi i zbuluar**.
-
----
-
-## Shembull i shpejtë
-
-| Hapi | Veprim |
+| Step | Action |
 |------|--------|
-| 1 | Fshehni: imazh `foto.png` → mesazh `"Përshëndetje"` → fjalëkalim `Sekreti123` → ruani si `foto_stego.png` |
-| 2 | Dërgoni `foto_stego.png` te marrësi |
-| 3 | Marrësi hap aplikacionin, zgjedh `foto_stego.png`, vendos `Sekreti123` dhe klikon **Zbulon mesazhin** |
+| 1 | Hide: cover `foto.png` → message `"Përshëndetje"` → password `Sekreti123` → save as `foto_stego.png` |
+| 2 | Send `foto_stego.png` to the recipient |
+| 3 | The recipient opens the app, selects `foto_stego.png`, enters `Sekreti123`, and clicks **Zbulon mesazhin** |
 
----
-
-## Struktura e projektit
+## Project structure
 
 ```
 Steganografia/
-├── main.py           # Ndërfaqja grafike (Tkinter)
-├── crypto.py         # Enkriptim / dekriptim AES-256-CBC
-├── steganography.py  # Kodim / dekodim LSB në RGB
-├── utils.py          # Validim hyrjesh dhe formatim kapaciteti
-├── requirements.txt  # Varësitë Python
-└── README.md         # Ky dokument
+├── main.py           # Tkinter UI
+├── crypto.py         # AES-256-CBC encrypt / decrypt
+├── steganography.py  # LSB encode / decode for RGB
+├── utils.py          # Input validation and capacity formatting
+├── requirements.txt  # Python dependencies
+├── README.md         # English documentation
+└── README.sq.md      # Albanian documentation
 ```
 
-### Përshkrim i shkurtër i moduleve
+- **`crypto.py`** — Encrypts a UTF-8 message and returns `salt (16) + IV (16) + ciphertext`. Decryption uses the same PBKDF2 parameters.
+- **`steganography.py`** — Embeds a 4-byte length header and the payload in the LSBs of R, G, and B. Saves PNG only.
+- **`utils.py`** — Checks that required fields are present, the image exists, the cover format is allowed, and the output path ends in `.png`.
+- **`main.py`** — Connects the modules to the GUI.
 
-- **`crypto.py`** — Enkripton mesazhin UTF-8 dhe kthen `salt (16) + IV (16) + ciphertext`. Dekriptimi përdor të njëjtat parametra PBKDF2.
-- **`steganography.py`** — Fut payload-in me një header 4-bajtësh (gjatësia) në LSB të kanaleve R, G, B; ruan vetëm PNG.
-- **`utils.py`** — Kontrollon që fushat të mos jenë bosh, që imazhi ekzistojë dhe që dalja të jetë `.png`.
-- **`main.py`** — Lidh modulët me GUI-në.
+## Common errors
 
----
+| Message | Likely cause |
+|---------|----------------|
+| *Zgjidhni nje imazh* / *Mesazhi nuk mund te jete bosh* / *Fjalekalimi nuk mund te jete bosh* | A required field is empty |
+| *Imazhi i zgjedhur nuk ekziston* | The selected path is not a file |
+| *Formati i imazhit nuk mbështetet* | The cover or stego file extension is not in the allowed list |
+| *Imazhi i daljes duhet te jete ne formatin PNG* | The output path does not end in `.png` |
+| *Mesazhi i enkriptuar … tejkalon kapacitetin* | The encrypted payload is too large for the image |
+| *Password i pasakte ose mesazh i korruptuar* | Wrong password, or the image was damaged or recompressed |
+| *Imazhi nuk permban te dhena te fshehura valide* | The length header does not match a valid payload in this image |
+| *Nuk mund te ruhet imazhi* | No write permission in the chosen folder |
 
-## Si funksionon (teknikisht)
+## License and use
 
-```mermaid
-flowchart LR
-    A[Mesazhi tekst] --> B[AES-256-CBC + PBKDF2]
-    B --> C[Të dhëna binare]
-    C --> D[LSB në pikselët RGB]
-    D --> E[Imazh PNG]
-```
-
-1. **Enkriptim** — Teksti shndërrohet në bajte, shtohet padding PKCS7, enkriptohet me AES-256-CBC. Çelësi 32-bajtë derivon nga fjalëkalimi me PBKDF2 dhe salt të rastësishëm.
-2. **Steganografi** — Bajtet e enkriptuara ruhen në bitin më të fundit (LSB) të kuq, gjelbër dhe blu për çdo piksel, me një header 4-bajtësh që tregon gjatësinë.
-3. **Dekriptim** — Lexohen LSB-të, rikthehen bajtet, pastaj dekriptohen me fjalëkalimin e saktë.
-
----
-
-## Kujdes i rëndësishëm
-
-- **Fjalëkalimi** — Pa fjalëkalimin e saktë mesazhi nuk rikthehet. Nuk ka rikuperim nëse e harroni.
-- **Vetëm PNG në dalje** — JPEG ose formate me humbje prishin bitet e fshehura.
-- **Mos e modifikoni imazhin stego** — Ripërmasim, filtra, ruajtje si JPEG ose ngarkim në rrjete sociale që kompresojnë mund ta prishin mesazhin.
-- **Kapaciteti** — Imazhe më të mëdha = më shumë hapësirë. Kapaciteti ≈ `(gjerësi × lartësi × 3) / 8 − 4` bajte.
-- **Siguria** — Enkriptimi mbron *përmbajtjen*; nuk fsheh vetë faktin që imazhi mund të analizohet. Përdoreni vetëm në qëllime legjitime dhe me leje.
-
----
-
-## Gabime të zakonshme
-
-| Mesazhi | Shkaku i mundshëm |
-|---------|-------------------|
-| *Zgjidhni nje imazh* / *Mesazhi nuk mund te jete bosh* | Mungojnë fushat e detyrueshme |
-| *Imazhi i daljes duhet te jete ne formatin PNG* | Shtegu i ruajtjes nuk mbaron me `.png` |
-| *Mesazhi i enkriptuar … tejkalon kapacitetin* | Teksti (pas enkriptimit) është shumë i gjatë për imazhin |
-| *Password i pasakte ose mesazh i korruptuar* | Fjalëkalim i gabuar ose imazh i dëmtuar / i rikompresuar |
-| *Nuk mund te ruhet imazhi* | Nuk keni të drejta shkrimi në dosjen e zgjedhur |
-
----
-
-## Licenca dhe përdorim
-
-Projekt edukativ / demonstrues për steganografi dhe kriptografi. Mos përdorni për të fshehur aktivitet të paligjshëm ose për të shpërtërë malware.
-
----
-
-## Autor
-
-Projekt i zhvilluar si aplikacion desktop me Python, Tkinter, Pillow dhe PyCryptodome.
+Educational demonstration of steganography and cryptography. Do not use it to hide illegal activity or to distribute malware. The repository does not include a license file.
